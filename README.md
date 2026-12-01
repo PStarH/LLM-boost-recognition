@@ -1,232 +1,267 @@
-# OCR and Voice Recognition Module
+# LLM Boost Recognition
 
-![Build Status](https://img.shields.io/badge/build-passing-brightgreen)
-![License](https://img.shields.io/badge/license-GPL--3.0-blue)
+[![tests](https://github.com/PStarH/LLM-boost-recognition/actions/workflows/tests.yml/badge.svg)](https://github.com/PStarH/LLM-boost-recognition/actions/workflows/tests.yml)
 
-## Description
+A small, runnable OCR and speech-to-text cleanup pipeline. The deterministic
+core has no OCR, ASR, or LLM dependency, so it installs quickly and is tested in
+CI. Tesseract, Whisper, and Ollama are optional backends.
 
-The OCR and Voice Recognition Module is a comprehensive tool designed to extract and process text from PDF documents, images, and audio files. Leveraging multiple OCR engines and advanced voice recognition technologies, this module ensures high accuracy and includes features such as error correction using Language Models (LLMs), math formula processing, and document structure identification. Highly configurable and supporting GPU acceleration, it caters to a wide range of applications from document digitization to voice-controlled systems.
+This repository previously advertised OCR engines, text detectors, and ASR
+models that were placeholders. Those paths have been removed. Everything listed
+below is implemented in this repository.
 
-## Table of Contents
+## Status
 
-- [Installation](#installation)
-- [Usage](#usage)
-- [Features](#features)
-- [Contributing](#contributing)
-- [License](#license)
-- [Acknowledgements](#acknowledgements)
-- [FAQs](#faqs)
-- [Contact](#contact)
-- [Roadmap](#roadmap)
-- [Changelog](#changelog)
-- [Demo](#demo)
+| Path | Requirements | CI coverage |
+| --- | --- | --- |
+| Text normalization, chunking, correction fallback | Core install | Yes, Python 3.11–3.13 |
+| Image OCR | Core install + Tesseract binary | Runs when Tesseract is present; skips automatically when absent |
+| PDF OCR | `.[ocr]` + Tesseract + Poppler | Not run in CI |
+| Speech-to-text | `.[asr]` + first-run model download | Not run in CI |
+| LLM correction | `.[llm]` + local Ollama server | Not run in CI |
+| Demo CLI | Core install; OCR used when Tesseract is present | Yes |
 
-## Installation
+The workflow does not install Tesseract, Whisper, Ollama, or GPU libraries.
+There are no benchmark claims, hosted service, or fake build badges.
 
-### Prerequisites
+## Install
 
-- Python 3.8 or higher
-- Git
-- Virtual environment tool (e.g., `venv` or `virtualenv`)
-- Tesseract OCR installed on your system
+### Core
 
-### Steps
+Requires Python 3.11 or newer.
 
-1. **Clone the Repository**
-    ```bash
-    git clone https://github.com/PStarH/ocr-voice-recognition-module.git
-    cd ocr-voice-recognition-module
-    ```
-
-2. **Create a Virtual Environment**
-    ```bash
-    python3 -m venv venv
-    source venv/bin/activate
-    ```
-
-3. **Install Dependencies**
-    ```bash
-    pip install -r requirements.txt
-    ```
-
-4. **Install Tesseract OCR**
-    - **Ubuntu**
-        ```bash
-        sudo apt-get update
-        sudo apt-get install tesseract-ocr
-        ```
-    - **macOS**
-        ```bash
-        brew install tesseract
-        ```
-    - **Windows**
-        - Download the installer from [Tesseract OCR](https://github.com/tesseract-ocr/tesseract) and follow the installation instructions.
-
-5. **Download Additional Models**
-    Ensure that the required models for EAST, CRAFT, and LLMs are downloaded and placed in the appropriate directories as specified in the configuration.
-
-6. **Configure Environment Variables**
-    Create a `.env` file in the root directory with the following structure:
-    ```env
-    USE_LOCAL_LLM=True
-    API_PROVIDER=OLLAMA
-    OLLAMA_API_URL=http://localhost:11434
-    OLLAMA_MODEL_NAME=ggml-gpt4all-j-v1.3-groovy
-    CLAUDE_MODEL_STRING=claude-3-haiku-20240307
-    MATH_OCR_API_KEY=your_math_ocr_api_key
-    MATH_OCR_ENDPOINT=your_math_ocr_endpoint
-    LLM_ERROR_CORRECTION_MODEL=Llama-3.1-8B-Lexi-Uncensored_Q5_fixedrope.gguf
-    LLM_LAYOUT_MODEL=Llama-3.1-8B-Lexi-Uncensored_Q5_fixedrope.gguf
-    PREPROCESSING_ENABLED=True
-    PROGRESS_TRACKING_ENABLED=True
-    OCR_ENGINE=pytesseract
-    PADDLEOCR_ENABLED=True
-    PADDLEOCR_LANGUAGE=en
-    PADDLEOCR_USE_GPU=False
-    TEXT_DETECTION_MODEL=EAST
-    TEXT_DETECTION_THRESHOLD=0.5
-    ```
-
-    **Note**: Replace placeholder values with your actual configuration details.
-
-## Usage
-
-### Run the OCR and Voice Recognition Workflow
 ```bash
+git clone https://github.com/PStarH/LLM-boost-recognition.git
+cd LLM-boost-recognition
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+```
+
+This installs Pillow, the `llm_boost` package, and the `llm-boost` console
+script. The core provides text cleanup, chunking, sample-image generation, and
+the demo command without requiring OCR or ASR tools.
+
+### OCR
+
+Image OCR calls the Tesseract command-line binary directly; no Python OCR
+package is needed. The `ocr` extra adds PDF input through `pdf2image`.
+
+```bash
+python -m pip install -e ".[ocr]"
+```
+
+Install Tesseract and the English language pack:
+
+```bash
+# macOS
+brew install tesseract
+
+# Debian / Ubuntu
+sudo apt-get update
+sudo apt-get install tesseract-ocr
+
+# Windows: use the UB Mannheim installer and add Tesseract to PATH
+# https://github.com/UB-Mannheim/tesseract/wiki
+```
+
+If Tesseract is installed outside `PATH`, point `TESSERACT_CMD` at the
+executable. Additional languages require the corresponding Tesseract language
+pack, for example `brew install tesseract-lang` or
+`sudo apt-get install tesseract-ocr-deu`, then pass `--language deu`. Combine
+installed packs with `--language eng+deu`.
+
+PDF input also requires Poppler, for example `brew install poppler` or
+`sudo apt-get install poppler-utils`.
+
+### Speech-to-text (optional)
+
+```bash
+python -m pip install -e ".[asr]"
+python -m llm_boost voice path/to/audio.wav --model base
+```
+
+This installs `faster-whisper`. The first transcription downloads the selected
+model (the `base` model is roughly 150 MB) from Hugging Face and caches it. CPU
+works; CUDA requires a compatible CTranslate2/CUDA installation. `ffmpeg` is not
+needed for formats PyAV can decode, but installing it avoids decoder surprises
+for uncommon formats.
+
+### LLM correction (optional)
+
+```bash
+python -m pip install -e ".[llm]"
+ollama serve
+ollama pull llama3.2
+python -m llm_boost ocr image.png --llm
+```
+
+The LLM receives text over localhost and returns a corrected candidate. If the
+server, model, or response is unavailable, the CLI prints a warning and falls
+back to deterministic cleanup.
+
+### Development
+
+```bash
+python -m pip install -e ".[dev]"
+pytest
+ruff check .
+ruff format --check .
+```
+
+The `requirements*.txt` files contain the same dependency sets for environments
+that install dependencies separately. Use `pip install -e .` first if you want
+the package and the `llm-boost` command.
+
+## Quickstart
+
+The demo generates a sample image with Pillow, runs OCR when Tesseract is
+available, and prints both the raw and cleaned text. It does not need a sample
+PDF or any model download.
+
+```bash
+llm-boost demo
+# equivalent module and compatibility launchers
+python -m llm_boost demo
+python -m llm_boost --demo
 python OCR.py
 ```
 
-### Parameters
+Example output on macOS with Tesseract 5.5 (temporary path replaced):
 
-- **Input PDF File**: Specify the path to the PDF file you want to process by updating the `input_pdf_file_path` variable in the `main` function.
-- **Reformat as Markdown**: Set `reformat_as_markdown` to `True` to convert the extracted text into Markdown format.
-- **Suppress Headers and Page Numbers**: Set `suppress_headers_and_page_numbers` to `True` to remove headers and page numbers from the final output.
+```text
+Sample image: <temporary directory>/sample.png
 
-### Example
-```python
-input_pdf_file_path = 'path/to/your/document.pdf'
-max_test_pages = 0 # Set to 0 to process all pages
-skip_first_n_pages = 0 # Set to skip initial pages if needed
-reformat_as_markdown = True
-suppress_headers_and_page_numbers = True
+--- raw text ---
+The quick brown fox jumps over the lazy dog.
+OCR turns pictures of text into editable text.
+Generated with Pillow - no PDF required.
+
+--- cleaned text ---
+The quick brown fox jumps over the lazy dog.
+OCR turns pictures of text into editable text.
+Generated with Pillow - no PDF required.
 ```
 
-### Voice Recognition Usage
+Without Tesseract, the demo still generates the image and cleans the known
+sample text, but clearly reports that OCR was not run.
+
+## Usage
+
 ```bash
-python Voice-Recognition.py
+# Image
+python -m llm_boost ocr scanned-page.png
+
+# PDF (needs the ocr extra and Poppler)
+python -m llm_boost ocr document.pdf --language eng --psm 6
+
+# Include optional Ollama correction
+python -m llm_boost ocr scanned-page.png --llm --llm-model llama3.2
+
+# Speech (needs the asr extra and a model download)
+python -m llm_boost voice recording.wav --model small --language en
+
+# Compatibility launchers
+python OCR.py path/to/image.png
+python Voice-Recognition.py path/to/audio.wav
 ```
 
-Configure the input audio file path and other settings in the `main` function as needed.
+`python OCR.py` with no arguments runs the demo. `python Voice-Recognition.py`
+without an audio path prints the normal usage error. The console script accepts
+the same subcommands as `python -m llm_boost`.
 
-## Features
+## Architecture
 
-- **PDF to Image Conversion**: Converts PDF files to images for OCR processing.
-- **Multiple OCR Engines**: Supports `pytesseract`, `EasyOCR`, and `PaddleOCR` as primary and backup OCR engines.
-- **Text Detection Models**: Utilizes advanced text detection models like EAST and CRAFT for accurate region identification.
-- **Error Correction**: Integrates with LLMs to correct OCR and voice recognition errors, enhancing text quality.
-- **Math Formula Processing**: Detects and processes mathematical formulas using specialized OCR tools.
-- **Document Structure Identification**: Analyzes and formats the extracted text into structured Markdown.
-- **Voice Recognition**: Implements advanced voice recognition with multiple ASR engines and validation mechanisms.
-- **GPU Acceleration**: Supports GPU usage for faster processing with compatible models.
-- **Asynchronous Processing**: Implements asynchronous operations for efficient handling of large documents and audio files.
-- **Progress Tracking**: Provides progress indicators during OCR and processing tasks.
-- **Language Support**: Configurable to support multiple languages for OCR and voice recognition.
+```text
+llm_boost/
+  text.py   normalization, allowlist OCR fixes, chunking, correction fallback
+  ocr.py    Tesseract CLI wrapper, sample-image rendering, optional PDF input
+  voice.py  optional faster-whisper wrapper with actionable errors
+  llm.py    optional Ollama HTTP client
+  cli.py    argparse commands: demo, ocr, voice
+OCR.py                    compatibility launcher
+Voice-Recognition.py      compatibility launcher
+tests/                    pytest suite
+```
 
-## Contributing
+Data flow:
 
-Contributions are welcome! Please follow these steps:
+```text
+image/PDF --(Tesseract)------> raw text -----+
+                                             |
+audio --(faster-whisper)-----> transcript ---+
+                                             |
+                                             v
+                         normalize -> allowlist fixes
+                                             |
+                              +--------------+--------------+
+                              |                             |
+                              v                             v
+                    optional Ollama correction    deterministic fallback
+                              |                             |
+                              +--------------+--------------+
+                                             |
+                                             v
+                                      cleaned stdout
+```
 
-1. **Fork the Repository**
-2. **Create a Feature Branch**
-    ```bash
-    git checkout -b feature/YourFeature
-    ```
-3. **Commit Your Changes**
-    ```bash
-    git commit -m "Add your feature"
-    ```
-4. **Push to the Branch**
-    ```bash
-    git push origin feature/YourFeature
-    ```
-5. **Open a Pull Request**
+Design rules:
 
-Please ensure that your code follows the project's coding standards and includes appropriate documentation.
+- Optional dependencies are imported lazily. Importing the package never
+  requires Tesseract, Whisper, Ollama, or network access.
+- Missing system tools produce an error that names the install command.
+- An optional LLM response is accepted only if it is a non-empty string that is
+  not suspiciously shorter than the input. Any failure returns the
+  deterministic result instead of breaking the command.
+- Chunking is character-based and covers every input word. It does not pretend
+  to be model-token-aware.
 
-### Code of Conduct
+## Tests
 
-Please read and follow our [Code of Conduct](CODE_OF_CONDUCT.md) to ensure a welcoming and respectful environment for all contributors.
+```bash
+python -m pip install -e ".[dev]"
+pytest
+```
+
+The suite covers normalization, line-broken hyphenation, common OCR word fixes,
+chunk boundaries and overlap, correction fallback behavior, sample-image
+generation, the demo CLI, missing-file errors, and optional-backend error
+messages. The Tesseract end-to-end test skips automatically when the binary or
+language pack is absent.
+
+GitHub Actions runs lint plus the core and demo on Python 3.11, 3.12, and 3.13
+without installing Tesseract, Whisper, Ollama, or GPU libraries. The OCR test is
+skipped when the runner does not provide Tesseract.
+
+## Limitations
+
+- OCR quality is Tesseract's quality. Clean, high-contrast, horizontal text
+  works best. Handwriting, complex tables, formulas, and layout reconstruction
+  are not implemented.
+- `eng` is the default and the only language pack exercised in this repository.
+  Other languages need their pack installed; the CLI reports available
+  languages when one is missing.
+- PDF OCR requires Poppler and the `ocr` extra. Only rasterization is handled;
+  embedded PDF text layers are ignored.
+- Speech-to-text is optional and not exercised in CI. It downloads a Whisper
+  model on first use, is CPU-intensive without a GPU, and is limited to what
+  `faster-whisper` supports. GPU execution requires the correct CUDA/CTranslate2
+  setup and is not tested here.
+- LLM correction is not benchmarked and is not a grammar or fact checker. It
+  sends the whole input to a local Ollama model and may hit context limits; the
+  command falls back to deterministic cleanup rather than truncating silently.
+- Chunking uses characters, not model tokens. Large inputs may need smaller
+  chunk sizes when used with a specific model.
+- There is no explicit CI job that installs Tesseract or Poppler on Windows or
+  Linux; the OCR test only runs if the runner image happens to provide
+  Tesseract. There is no performance benchmark and no support for the removed
+  EAST/CRAFT/DeepSpeech placeholders.
 
 ## License
 
-This project is licensed under the [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.en.html) License.
+GPL-3.0-only. See [LICENSE](LICENSE).
 
 ## Acknowledgements
 
-- [Tesseract OCR](https://github.com/tesseract-ocr/tesseract)
-- [EasyOCR](https://github.com/JaidedAI/EasyOCR)
-- [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)
-- [EAST Text Detector](https://github.com/argman/EAST)
-- [CRAFT Text Detector](https://github.com/clovaai/CRAFT-pytorch)
-- [Transformers by Hugging Face](https://github.com/huggingface/transformers)
-- [librosa](https://librosa.org/)
-- [Pyannote.audio](https://github.com/pyannote/pyannote-audio)
-- [DeepSpeech](https://github.com/mozilla/DeepSpeech)
-- [Ollama](https://ollama.com/)
-- [PStarH](https://github.com/PStarH)
-
-## FAQs
-
-### 1. **How do I switch between different OCR engines?**
-Update the `OCR_ENGINE` variable in your `.env` file to `pytesseract`, `easyocr`, or `paddleocr` based on your preference.
-
-### 2. **Can I use this module without GPU?**
-Yes, the module is fully functional on CPU. However, GPU acceleration is available and recommended for faster processing if your system supports it.
-
-### 3. **How do I add support for additional languages?**
-Ensure that the required language packs are installed for your chosen OCR engines and update the `SUPPORTED_LANGUAGES` configuration in the `.env` file.
-
-### 4. **What should I do if I encounter an error during installation?**
-Check the error logs for specific issues, ensure all prerequisites are met, and verify that all dependencies are correctly installed. Feel free to open an issue on the repository for further assistance.
-
-### 5. **Is there a way to contribute feedback on OCR accuracy?**
-Yes, the module includes a feedback mechanism. Refer to the `collect_user_feedback` function in the code for details on how to provide feedback.
-
-## Contact
-
-For support or inquiries, please reach out via [GitHub Issues](https://github.com/PStarH/ocr-voice-recognition-module/issues).
-
-## Roadmap
-
-- **Voice Recognition Integration**: Enhance voice recognition features for improved accessibility and additional input methods.
-- **Enhanced Error Handling**: Expand error handling mechanisms to cover more edge cases and provide detailed logging.
-- **Support for Additional OCR Engines**: Integrate more OCR engines to increase flexibility and accuracy.
-- **Web Interface**: Develop a web-based interface for easier interaction and processing of documents.
-- **Real-Time Processing**: Enable real-time OCR and voice recognition processing for live document feeds and audio streams.
-- **Multilingual Support**: Expand OCR and voice recognition capabilities to support multiple languages beyond English.
-- **User Authentication**: Add authentication mechanisms for secure access to OCR and voice recognition functionalities in shared environments.
-- **Cloud Deployment**: Adapt the module for deployment on cloud platforms to leverage scalable resources.
-- **API Development**: Create a RESTful API to allow other applications to interact with the OCR and Voice Recognition module programmatically.
-- **Performance Optimization**: Continuously optimize the module for faster processing times and reduced resource consumption.
-
-## Changelog
-
-### v1.0.0
-- Initial release with OCR and Voice Recognition capabilities.
-- Supported OCR engines: pytesseract, EasyOCR, PaddleOCR.
-- Integrated text detection models: EAST and CRAFT.
-- Implemented error correction using LLMs.
-- Added math formula processing.
-- Configured GPU acceleration support.
-
-### v1.1.0
-- Enhanced error handling and logging mechanisms.
-- Added support for additional languages.
-- Improved performance optimizations for faster processing.
-
-### v1.2.0
-- Integrated new OCR engines and updated existing ones.
-- Added real-time processing features.
-- Expanded Contributing and Acknowledgements sections.
-
-
+Pillow, Tesseract OCR, Poppler/pdf2image, faster-whisper, CTranslate2, Ollama,
+and pytest.

@@ -1,0 +1,2 @@
+-r requirements.txt
+pdf2image>=1.16
